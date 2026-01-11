@@ -1,0 +1,13 @@
+# Blender 5.0.1 MTL File: 'None'
+# www.blender.org
+
+newmtl Mouse_Quad_Material
+Ka 1.000000 1.000000 1.000000
+Ks 0.050000 0.050000 0.050000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd ../textures/Mouse_Quad_Diffuse.png
+map_Ns ../textures/Mouse_Quad_Roughness.png
+map_Bump -bm 1.000000 ../textures/Mouse_Quad_Normal.png

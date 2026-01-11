@@ -1,0 +1,35 @@
+# Blender 5.0.1 MTL File: 'fullbarrel.blend'
+# www.blender.org
+
+newmtl Rusted_Metal.002
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd ../textures/rustediron2_basecolor.jpg
+map_Ns ../textures/rustediron2_roughness.jpg
+map_Bump -bm 1.000000 ../textures/rustediron2_normal.jpg
+
+newmtl tex_u1_v1.002
+Ns 0.000000
+Ka 1.000000 1.000000 1.000000
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 1
+map_Kd ../textures/tex_u1_v1_diffuse.jpg
+map_Bump ../textures/tex_u1_v1_normal.jpg
+
+newmtl tex_u2_v1.002
+Ns 0.000000
+Ka 1.000000 1.000000 1.000000
+Ks 0.000000 0.000000 0.000000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 1
+map_Kd ../textures/tex_u2_v1_diffuse.jpg
+map_Bump ../textures/tex_u2_v1_normal.jpg

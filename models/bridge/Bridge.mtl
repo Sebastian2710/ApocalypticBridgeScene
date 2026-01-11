@@ -1,32 +1,68 @@
-# Blender 3.3.0 MTL File: 'Bridge.blend'
+# Blender 5.0.1 MTL File: 'Untitled.blend'
 # www.blender.org
 
-newmtl Asphalt06
-Ns 360.000000
+newmtl Asphalt
 Ka 1.000000 1.000000 1.000000
-Kd 0.800000 0.800000 0.800000
-Ks 0.500000 0.500000 0.500000
+Ks 0.020000 0.020000 0.020000
 Ke 0.000000 0.000000 0.000000
-Ni 1.000000
+Ni 1.500000
 d 1.000000
 illum 2
+map_Kd ../textures/asphalt_06_color.jpg
+map_Ns ../textures/asphalt_06_roughness.jpg
+map_refl ../textures/asphalt_06_metallic.jpg
 
-newmtl Concrete09
-Ns 360.000000
+newmtl Asphalt.001
 Ka 1.000000 1.000000 1.000000
-Kd 0.800000 0.800000 0.800000
-Ks 0.500000 0.500000 0.500000
+Ks 0.020000 0.020000 0.020000
 Ke 0.000000 0.000000 0.000000
-Ni 1.000000
+Ni 1.500000
 d 1.000000
 illum 2
+map_Kd ../textures/asphalt_05_color.jpg
+map_Ns ../textures/asphalt_05_roughness.jpg
+map_refl ../textures/asphalt_05_metallic.jpg
 
-newmtl Metal21
-Ns 360.000000
+newmtl Concrete
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 2
+map_Kd ../textures/concrete_24_color.jpg
+map_Ns ../textures/concrete_24_roughness.jpg
+
+newmtl Iron_Metal
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 3
+map_Kd ../textures/plane_divided_DefaultMaterial_BaseColor.jpg
+map_Ns ../textures/plane_divided_DefaultMaterial_Roughness.jpg
+map_Bump -bm 1.000000 ../textures/plane_divided_DefaultMaterial_Normal.jpg
+
+newmtl Metal
 Ka 1.000000 1.000000 1.000000
 Kd 0.800000 0.800000 0.800000
 Ks 0.500000 0.500000 0.500000
 Ke 0.000000 0.000000 0.000000
-Ni 1.000000
+Ni 1.450000
+d 1.000000
+illum 3
+map_Ns ../textures/plane_divided_DefaultMaterial_Roughness.jpg
+map_Bump -bm 1.000000 ../textures/plane_divided_DefaultMaterial_Normal.jpg
+
+newmtl Used_Metal
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
 d 1.000000
 illum 2
+map_Kd ../textures/Used Metal_basecolor.jpg
+map_Ns ../textures/Used Metal_roughness.jpg
+map_refl ../textures/Used Metal_metallic.jpg
+map_Bump -bm 1.000000 ../textures/Used Metal_normal.jpg

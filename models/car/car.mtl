@@ -1,0 +1,14 @@
+# Blender 5.0.1 MTL File: 'None'
+# www.blender.org
+
+newmtl car
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd ../textures/car_diffuse.jpg
+map_Ns ../textures/car_roughness.jpg
+map_refl ../textures/car_metallic.jpg
+map_Bump ../textures/car_normal.jpg
