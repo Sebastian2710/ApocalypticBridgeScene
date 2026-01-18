@@ -54,7 +54,13 @@ GLfloat cameraSpeed = 0.1f;
 GLboolean pressedKeys[1024];
 
 // models
-gps::Model3D teapot;
+gps::Model3D teapot; // Keep or remove if you don't want the teapot anymore
+gps::Model3D myBridge;
+gps::Model3D myCar;
+gps::Model3D myCopCar;
+gps::Model3D myLightPole;
+gps::Model3D myBarrel; // The "Trashcan"
+gps::Model3D myMouse;  // The "Rat"
 GLfloat angle;
 
 // Skybox
@@ -252,6 +258,12 @@ void initOpenGLState() {
 void initModels() {
     teapot.LoadModel("models/teapot/teapot20segUT.obj");
 
+    myBridge.LoadModel("models/bridge/Bridge.obj");       // Verified from your image
+    myCar.LoadModel("models/car/car.obj");                // Check filename!
+    myCar.LoadModel("models/copcar/copcar.obj");
+    //myLightPole.LoadModel("models/lightpole/lightpole.obj"); // Check filename!
+    myBarrel.LoadModel("models/barrellwithwood/fullbarrel.obj"); // Check filename!
+    myMouse.LoadModel("models/mouse/mouse.obj");          // Check filename!
     // --- LOAD SKYBOX ---
     // Ensure you have a folder named 'skybox' with these 6 images inside!
     std::vector<const GLchar*> faces;
@@ -419,17 +431,96 @@ void renderWater(gps::Shader shader) {
 void renderScene() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    // Update View Matrix (so camera moves)
+    // Update View Matrix
     view = myCamera.getViewMatrix();
 
-    // 1. Draw Regular Objects
+    // Activate Shader
     myBasicShader.useShaderProgram();
+
+    // Update View Matrix Uniform
     glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
-    renderTeapot(myBasicShader);
-    
-    // 2. Draw SkyBox (Must be drawn last or with DepthFunc logic, which your class handles)
-    // The SkyBox::Draw method handles shader use and uniform setting internally
-    mySkyBox.Draw(skyboxShader, view, projection); //
+
+    // --- 1. RENDER BRIDGE (Static) ---
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, glm::vec3(0.0f, -2.0f, 0.0f)); // Lower to water level
+    model = glm::scale(model, glm::vec3(1.0f, 1.0f, 1.0f));      // Adjust scale if needed
+
+    // Send Uniforms
+    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
+    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+
+    myBridge.Draw(myBasicShader);
+
+    // --- 2. RENDER LIGHT POLE (Static on Bridge) ---
+    model = glm::mat4(1.0f);
+    model = glm::translate(model, glm::vec3(5.0f, -2.0f, 0.0f)); // Move to side of bridge
+    // model = glm::scale(model, glm::vec3(0.5f, 0.5f, 0.5f));   // Scale if huge
+
+    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
+    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+
+    myLightPole.Draw(myBasicShader);
+
+    // --- 3. RENDER CAR (Static or Animated later) ---
+    model = glm::mat4(1.0f);
+    model = glm::translate(model, glm::vec3(-5.0f, -1.9f, 0.0f)); // Other side
+
+    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
+    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+
+    myCar.Draw(myBasicShader);
+    // 3.2 copcar
+    model = glm::mat4(1.0f);
+    model = glm::translate(model, glm::vec3(-5.0f, -1.9f, 0.0f)); // Other side
+
+    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
+    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+
+    myCopCar.Draw(myBasicShader);
+    // --- 4. RENDER RAT (The Requirement Killer!) ---
+    // Exemplifies: Translation, Rotation, Scaling
+    float time = glfwGetTime();
+
+    model = glm::mat4(1.0f);
+
+    // A. TRANSLATION: Move in a circle around the center (Radius = 3.0)
+    float angle = time * 2.0f; // Speed
+    model = glm::translate(model, glm::vec3(3.0f * cos(angle), -1.9f, 3.0f * sin(angle)));
+
+    // B. ROTATION: Rotate to face the direction of movement
+    // The negative angle makes it face tangent to the circle
+    model = glm::rotate(model, -angle, glm::vec3(0.0f, 1.0f, 0.0f));
+
+    // C. SCALING: "Breathing" effect (Pulse size)
+    float scaleVal = 0.2f + 0.05f * sin(time * 10.0f); // Base size 0.2, oscillates
+    model = glm::scale(model, glm::vec3(scaleVal, scaleVal, scaleVal));
+
+    // Send uniforms
+    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
+    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+
+    myMouse.Draw(myBasicShader);
+
+    // --- 5. RENDER BARREL/FIRE ---
+    model = glm::mat4(1.0f);
+    model = glm::translate(model, glm::vec3(0.0f, -2.0f, 5.0f));
+    // OPTIONAL: Simple "Flicker" Scale for the barrel to simulate fire chaos
+    // float flicker = 1.0f + 0.01f * sin(time * 30.0f);
+    // model = glm::scale(model, glm::vec3(1.0f, flicker, 1.0f));
+
+    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
+    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+
+    myBarrel.Draw(myBasicShader);
+
+    // --- Draw SkyBox and Water Last ---
+    mySkyBox.Draw(skyboxShader, view, projection);
     renderWater(waterShader);
 }
 
