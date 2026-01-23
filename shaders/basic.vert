@@ -8,20 +8,21 @@ out vec3 fPosition;
 out vec3 fNormal;
 out vec2 fTexCoords;
 out vec4 fPosEye;
+out vec4 fragPosLightSpace; 
 
 uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
+uniform mat4 lightSpaceTrMatrix;
 
-void main() 
-{
-    // 1. Calculate Eye Space Position first (View * Model * LocalPos)
+void main() {
     fPosEye = view * model * vec4(vPosition, 1.0f);
     
-    // 2. Pass it to gl_Position (Projection * EyePos)
-    gl_Position = projection * fPosEye; 
-
     fPosition = vPosition;
     fNormal = vNormal;
     fTexCoords = vTexCoords;
+
+    fragPosLightSpace = lightSpaceTrMatrix * model * vec4(vPosition, 1.0f);
+
+    gl_Position = projection * fPosEye; 
 }

@@ -25,22 +25,16 @@ namespace gps {
     {
         shader.useShaderProgram();
 
-        // 1. View & Projection
         glm::mat4 transformedView = glm::mat4(glm::mat3(viewMatrix));
         glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(transformedView));
         glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projectionMatrix));
 
-        // 2. ROTATE THE SKYBOX (The Fix)
-        // Rotate around X-axis. Try 20.0f, 40.0f, etc. to see how high the moon goes.
+        //rotation to make moon visible
         float moonAltitude = -30.0f;
         glm::mat4 model = glm::rotate(glm::mat4(1.0f), glm::radians(moonAltitude), glm::vec3(1.0f, 0.0f, 0.0f));
 
-        // You can also rotate around Y if you want the moon to be to your left/right/behind
-        // model = glm::rotate(model, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-
         glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
 
-        // 3. Draw
         glDepthFunc(GL_LEQUAL);
         glBindVertexArray(skyboxVAO);
         glActiveTexture(GL_TEXTURE0);

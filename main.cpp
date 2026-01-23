@@ -17,13 +17,21 @@
 #include "Shader.hpp"
 #include "Camera.hpp"
 #include "Model3D.hpp"
-#include "SkyBox.hpp" //
+#include "SkyBox.hpp" 
 
 #include <iostream>
 #include <vector>
 
 // window
 gps::Window myWindow;
+
+// shadow
+GLuint shadowMapFBO;
+GLuint depthMapTexture;
+const unsigned int SHADOW_WIDTH = 2048;
+const unsigned int SHADOW_HEIGHT = 2048;
+gps::Shader depthMapShader;
+glm::mat4 lightSpaceTrMatrix;
 
 // matrices
 glm::mat4 model;
@@ -35,6 +43,10 @@ glm::mat3 normalMatrix;
 glm::vec3 lightDir;
 glm::vec3 lightColor;
 
+// poly view
+GLint isPolygonalLoc;
+GLint isPolygonal = 0;
+
 // shader uniform locations
 GLint modelLoc;
 GLint viewLoc;
@@ -45,30 +57,42 @@ GLint lightColorLoc;
 
 // camera
 gps::Camera myCamera(
-    glm::vec3(0.0f, 0.0f, 3.0f),
-    glm::vec3(0.0f, 0.0f, -10.0f),
+    glm::vec3(1.0f, 3.0f, -3.0f),
+    glm::vec3(0.0f, 0.0f, 10.0f),
     glm::vec3(0.0f, 1.0f, 0.0f));
 
 GLfloat cameraSpeed = 0.1f;
-
 GLboolean pressedKeys[1024];
 
 // models
-gps::Model3D teapot; // Keep or remove if you don't want the teapot anymore
-gps::Model3D myBridge;
-gps::Model3D myCar;
-gps::Model3D myCopCar;
-gps::Model3D myLightPole;
-gps::Model3D myBarrel; // The "Trashcan"
-gps::Model3D myMouse;  // The "Rat"
+gps::Model3D myScene;
+gps::Model3D myMouse;  
+gps::Model3D myFire;
+gps::Model3D myBarrel;
 GLfloat angle;
 
 // Skybox
-gps::SkyBox mySkyBox;     // Create the SkyBox object
-gps::Shader skyboxShader; // Create a shader for the SkyBox
+gps::SkyBox mySkyBox;   
+gps::Shader skyboxShader; 
 
 // shaders
 gps::Shader myBasicShader;
+
+// animation
+bool startAnimation = false;
+float animStartTime = 0.0f;
+
+// water
+GLuint waterTexture;
+GLuint waterVAO, waterVBO;
+gps::Shader waterShader;
+
+// initial camera
+bool firstMouse = true;
+float lastX = 512.0f;
+float lastY = 384.0f;
+float yaw = 90.0f;
+float pitch = 0.0f;
 
 GLenum glCheckError_(const char* file, int line)
 {
@@ -97,7 +121,32 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
         glfwSetWindowShouldClose(window, GL_TRUE);
     }
+    if (key == GLFW_KEY_T && action == GLFW_PRESS) {
+        static bool wireframe = false;
+        wireframe = !wireframe;
 
+        if (wireframe) {
+            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        }
+        else {
+            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        }
+    }
+    
+    if (key == GLFW_KEY_P && action == GLFW_PRESS) {
+        // Toggle the state
+        isPolygonal = !isPolygonal;
+
+        // Ensure we are in Fill mode (not Point mode) so the faces render
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    }
+
+    if (key == GLFW_KEY_M && action == GLFW_PRESS) {
+        startAnimation = !startAnimation;
+        if (startAnimation) {
+            animStartTime = (float)glfwGetTime(); // Reset timer
+        }
+    }
     if (key >= 0 && key < 1024) {
         if (action == GLFW_PRESS) {
             pressedKeys[key] = true;
@@ -107,12 +156,6 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
         }
     }
 }
-
-bool firstMouse = true;
-float lastX = 512.0f; // Center of screen (1024/2)
-float lastY = 384.0f; // Center of screen (768/2)
-float yaw = -90.0f;   // Face -Z
-float pitch = 0.0f;
 
 void mouseCallback(GLFWwindow* window, double xpos, double ypos) {
     if (firstMouse) {
@@ -256,14 +299,11 @@ void initOpenGLState() {
 }
 
 void initModels() {
-    teapot.LoadModel("models/teapot/teapot20segUT.obj");
 
-    myBridge.LoadModel("models/bridge/Bridge.obj");       // Verified from your image
-    myCar.LoadModel("models/car/car.obj");                // Check filename!
-    myCar.LoadModel("models/copcar/copcar.obj");
-    //myLightPole.LoadModel("models/lightpole/lightpole.obj"); // Check filename!
-    myBarrel.LoadModel("models/barrellwithwood/fullbarrel.obj"); // Check filename!
+    myScene.LoadModel("models/scene/scene.obj");       // Verified from your image
     myMouse.LoadModel("models/mouse/mouse.obj");          // Check filename!
+    myFire.LoadModel("models/fire/fire.obj");
+    myBarrel.LoadModel("models/barrellwithwood/fullbarrel.obj");
     // --- LOAD SKYBOX ---
     // Ensure you have a folder named 'skybox' with these 6 images inside!
     std::vector<const GLchar*> faces;
@@ -276,10 +316,6 @@ void initModels() {
 
     mySkyBox.Load(faces); //
 }
-
-GLuint waterTexture;
-GLuint waterVAO, waterVBO;
-gps::Shader waterShader;
 
 GLuint loadTexture(const char* fileName) {
     GLuint textureID;
@@ -307,19 +343,14 @@ GLuint loadTexture(const char* fileName) {
 }
 
 void initWater() {
-    // 1. Load Texture
-    waterTexture = loadTexture("textures/water5.png");
 
-    // 2. Load Shader
+    waterTexture = loadTexture("textures/water5.png");
     waterShader.loadShader("shaders/waterShader.vert", "shaders/waterShader.frag");
 
-    // 3. Create Geometry (A huge flat square)
-    // Format: x, y, z, u, v
-    float size = 50.0f; // Water size
-    float repeat = 20.0f; // How many times the texture repeats
+    float size = 50.0f; 
+    float repeat = 20.0f; 
 
     float vertices[] = {
-        // Position            // Texture Coords
         -size, -2.0f, -size,   0.0f, 0.0f,
          size, -2.0f, -size,   repeat, 0.0f,
          size, -2.0f,  size,   repeat, repeat,
@@ -336,19 +367,16 @@ void initWater() {
     glBindBuffer(GL_ARRAY_BUFFER, waterVBO);
     glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
 
-    // Attribute 0: Position
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
-    // Attribute 1: Texture Coords
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
 }
 
 void initShaders() {
     myBasicShader.loadShader("shaders/basic.vert", "shaders/basic.frag");
-
-    // Load the Skybox Shader
+    depthMapShader.loadShader("shaders/depthMap.vert", "shaders/depthMap.frag");
     skyboxShader.loadShader("shaders/skyboxShader.vert", "shaders/skyboxShader.frag"); //
 }
 
@@ -375,157 +403,284 @@ void initUniforms() {
     lightDirLoc = glGetUniformLocation(myBasicShader.shaderProgram, "lightDir");
     glUniform3fv(lightDirLoc, 1, glm::value_ptr(lightDir));
 
-    lightColor = glm::vec3(1.0f, 1.0f, 1.0f);
+    lightColor = glm::vec3(0.3f, 0.3f, 0.5f);
     lightColorLoc = glGetUniformLocation(myBasicShader.shaderProgram, "lightColor");
     glUniform3fv(lightColorLoc, 1, glm::value_ptr(lightColor));
-}
 
-void renderTeapot(gps::Shader shader) {
-    shader.useShaderProgram();
+    isPolygonalLoc = glGetUniformLocation(myBasicShader.shaderProgram, "isPolygonal");
+    glUniform1i(isPolygonalLoc, isPolygonal);
+    
+    // street lamp spotlight
+    glm::vec3 spotLightPos = glm::vec3(1.705f, 3.18f, -1.73f);
+    glUniform3fv(glGetUniformLocation(myBasicShader.shaderProgram, "spotLightPos"), 1, glm::value_ptr(spotLightPos));
 
-    // Update model matrix with rotation
-    model = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0, 1, 0));
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    glm::vec3 spotLightDir = glm::vec3(0.0f, -1.0f, 0.0f);
+    glUniform3fv(glGetUniformLocation(myBasicShader.shaderProgram, "spotLightDir"), 1, glm::value_ptr(spotLightDir));
 
-    // Update normal matrix
-    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
-
-    teapot.Draw(shader);
+    glm::vec3 spotLightColor = glm::vec3(1.0f, 0.8f, 0.4f);
+    glUniform3fv(glGetUniformLocation(myBasicShader.shaderProgram, "spotLightColor"), 1, glm::value_ptr(spotLightColor));
 }
 
 void renderWater(gps::Shader shader) {
     shader.useShaderProgram();
 
-    // 1. ALLOW DEPTH (So teapot is visible)
     glEnable(GL_DEPTH_TEST);
-
-    // 2. DISABLE CULLING (So water is visible from both sides)
     glDisable(GL_CULL_FACE);
 
-    // Send Matrices
     glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
 
     glm::mat4 model = glm::mat4(1.0f);
     glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
 
-    // Send Time
     float time = glfwGetTime();
     glUniform1f(glGetUniformLocation(shader.shaderProgram, "time"), time);
 
-    // Bind Texture (Use the real water texture now)
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, waterTexture);
     glUniform1i(glGetUniformLocation(shader.shaderProgram, "diffuseTexture"), 0);
 
-    // Draw
     glBindVertexArray(waterVAO);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glBindVertexArray(0);
 
-    // Restore Face Culling for other objects (like the teapot)
     glEnable(GL_CULL_FACE);
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0); 
+}
+
+glm::mat4 computeLightSpaceTrMatrix() {
+    glm::vec3 lightPos = glm::vec3(1.705f, 3.18f, -1.73f);
+    glm::vec3 lightTarget = glm::vec3(1.705f, 0.0f, -1.73f);
+    glm::mat4 lightView = glm::lookAt(lightPos, lightTarget, glm::vec3(0.0f, 0.0f, -1.0f));
+    glm::mat4 lightProjection = glm::perspective(glm::radians(130.0f), 1.0f, 0.1f, 50.0f);
+    return lightProjection * lightView;
+}
+
+// Helper function to render all shadow-casting objects
+void drawObjects(gps::Shader shader, bool depthPass) {
+    shader.useShaderProgram();
+
+    double currentTime = glfwGetTime();
+
+    // populated bridge
+    glm::mat4 modelBridge = glm::mat4(1.0f);
+    modelBridge = glm::translate(modelBridge, glm::vec3(0.0f, -2.0f, 0.0f));
+    glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(modelBridge));
+    if (!depthPass) {
+        glUniformMatrix3fv(glGetUniformLocation(shader.shaderProgram, "normalMatrix"), 1, GL_FALSE, glm::value_ptr(glm::mat3(glm::inverseTranspose(view * modelBridge))));
+    }
+    glDisable(GL_CULL_FACE);
+    myScene.Draw(shader);
+    glEnable(GL_CULL_FACE);
+
+    // barrel
+    glm::mat4 modelBarrel = glm::mat4(1.0f);
+    modelBarrel = glm::translate(modelBarrel, glm::vec3(-1.4f, 2.34f, 1.23f));
+    modelBarrel = glm::scale(modelBarrel, glm::vec3(0.003f));
+    glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(modelBarrel));
+    if (!depthPass) {
+        glUniformMatrix3fv(glGetUniformLocation(shader.shaderProgram, "normalMatrix"), 1, GL_FALSE, glm::value_ptr(glm::mat3(glm::inverseTranspose(view * modelBarrel))));
+    }
+    myBarrel.Draw(shader);
+
+    // mouse 1 - translate
+    glm::mat4 modelMouse1 = glm::mat4(1.0f);
+    float speed = 0.3f;
+    float zPos = sin(currentTime * speed) * 10.0f;
+    modelMouse1 = glm::translate(modelMouse1, glm::vec3(0.0f, 2.647f, zPos));
+    if (cos(currentTime * speed) < 0) {
+        modelMouse1 = glm::rotate(modelMouse1, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    }
+    modelMouse1 = glm::scale(modelMouse1, glm::vec3(0.025f));
+    glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(modelMouse1));
+    if (!depthPass) {
+        glUniformMatrix3fv(glGetUniformLocation(shader.shaderProgram, "normalMatrix"), 1, GL_FALSE, glm::value_ptr(glm::mat3(glm::inverseTranspose(view * modelMouse1))));
+    }
+    myMouse.Draw(shader);
+
+    // mouse 2 - scale
+    glm::mat4 modelMouse2 = glm::mat4(1.0f);
+    modelMouse2 = glm::translate(modelMouse2, glm::vec3(-1.4f, 2.635f, -0.45f));
+    modelMouse2 = glm::rotate(modelMouse2, glm::radians(135.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    float scaleVal = 0.03f + 0.02f * sin(currentTime * 2.0f);
+    modelMouse2 = glm::scale(modelMouse2, glm::vec3(scaleVal));
+    glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(modelMouse2));
+    if (!depthPass) {
+        glUniformMatrix3fv(glGetUniformLocation(shader.shaderProgram, "normalMatrix"), 1, GL_FALSE, glm::value_ptr(glm::mat3(glm::inverseTranspose(view * modelMouse2))));
+    }
+    myMouse.Draw(shader);
+
+    // mouse 3 - rotate
+    glm::mat4 modelMouse3 = glm::mat4(1.0f);
+    glm::vec3 barrelPos = glm::vec3(0.73f, 2.34f, -1.2f);
+    modelMouse3 = glm::translate(modelMouse3, barrelPos);
+    modelMouse3 = glm::rotate(modelMouse3, (float)currentTime * 2.0f, glm::vec3(0.0f, 1.0f, 0.0f));
+    modelMouse3 = glm::translate(modelMouse3, glm::vec3(0.2f, 0.0f, 0.0f));
+    modelMouse3 = glm::rotate(modelMouse3, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    modelMouse3 = glm::scale(modelMouse3, glm::vec3(0.03f));
+    glUniformMatrix4fv(glGetUniformLocation(shader.shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(modelMouse3));
+    if (!depthPass) {
+        glUniformMatrix3fv(glGetUniformLocation(shader.shaderProgram, "normalMatrix"), 1, GL_FALSE, glm::value_ptr(glm::mat3(glm::inverseTranspose(view * modelMouse3))));
+    }
+    myMouse.Draw(shader);
 }
 
 void renderScene() {
+    double currentTime = glfwGetTime();
+
+    // shadow mapping
+    depthMapShader.useShaderProgram();
+    glm::mat4 lightSpaceMatrix = computeLightSpaceTrMatrix();
+    glUniformMatrix4fv(glGetUniformLocation(depthMapShader.shaderProgram, "lightSpaceTrMatrix"), 1, GL_FALSE, glm::value_ptr(lightSpaceMatrix));
+
+    glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+    glClear(GL_DEPTH_BUFFER_BIT);
+
+    glDisable(GL_CULL_FACE);
+    drawObjects(depthMapShader, true);
+    glEnable(GL_CULL_FACE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+
+    // light
+    glViewport(0, 0, myWindow.getWindowDimensions().width, myWindow.getWindowDimensions().height);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    // Update View Matrix
-    view = myCamera.getViewMatrix();
-
-    // Activate Shader
     myBasicShader.useShaderProgram();
 
-    // Update View Matrix Uniform
+    view = myCamera.getViewMatrix();
     glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
+    glUniform1i(isPolygonalLoc, isPolygonal);
 
-    // --- 1. RENDER BRIDGE (Static) ---
-    glm::mat4 model = glm::mat4(1.0f);
-    model = glm::translate(model, glm::vec3(0.0f, -2.0f, 0.0f)); // Lower to water level
-    model = glm::scale(model, glm::vec3(1.0f, 1.0f, 1.0f));      // Adjust scale if needed
+    glUniformMatrix4fv(glGetUniformLocation(myBasicShader.shaderProgram, "lightSpaceTrMatrix"), 1, GL_FALSE, glm::value_ptr(lightSpaceMatrix));
 
-    // Send Uniforms
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, depthMapTexture);
+    glUniform1i(glGetUniformLocation(myBasicShader.shaderProgram, "shadowMap"), 3);
 
-    myBridge.Draw(myBasicShader);
+    drawObjects(myBasicShader, false);
 
-    // --- 2. RENDER LIGHT POLE (Static on Bridge) ---
-    model = glm::mat4(1.0f);
-    model = glm::translate(model, glm::vec3(5.0f, -2.0f, 0.0f)); // Move to side of bridge
-    // model = glm::scale(model, glm::vec3(0.5f, 0.5f, 0.5f));   // Scale if huge
+    // fire (pointlight)
+    float fireScale = 1.0f + 0.3f * sin(currentTime * 10.0f);
+    float flickerLight = 0.8f + 0.2f * sin(currentTime * 10.0f) + 0.1f * sin(currentTime * 23.0f);
 
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+    glm::vec3 targetPos = glm::vec3(-1.4f, 2.34f, 1.23f);
+    glm::vec3 visualOffset = glm::vec3(0.0f, 0.25f, 0.55f);
 
-    myLightPole.Draw(myBasicShader);
+    glUniform3fv(glGetUniformLocation(myBasicShader.shaderProgram, "pointLightPos"), 1, glm::value_ptr(targetPos + glm::vec3(0.0f, 0.5f, 0.0f)));
+    glm::vec3 fireColor = glm::vec3(1.0f, 0.4f, 0.0f) * flickerLight;
+    glUniform3fv(glGetUniformLocation(myBasicShader.shaderProgram, "pointLightColor"), 1, glm::value_ptr(fireColor));
 
-    // --- 3. RENDER CAR (Static or Animated later) ---
-    model = glm::mat4(1.0f);
-    model = glm::translate(model, glm::vec3(-5.0f, -1.9f, 0.0f)); // Other side
+    glm::mat4 modelFire = glm::mat4(1.0f);
+    modelFire = glm::translate(modelFire, targetPos + visualOffset);
+    modelFire = glm::scale(modelFire, glm::vec3(0.2f, 0.2f, 0.2f));
+    modelFire = glm::scale(modelFire, glm::vec3(1.0f, fireScale, 1.0f));
 
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(modelFire));
+    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(glm::mat3(glm::inverseTranspose(view * modelFire))));
 
-    myCar.Draw(myBasicShader);
-    // 3.2 copcar
-    model = glm::mat4(1.0f);
-    model = glm::translate(model, glm::vec3(-5.0f, -1.9f, 0.0f)); // Other side
+    glUniform1i(glGetUniformLocation(myBasicShader.shaderProgram, "isFire"), 1);
+    myFire.Draw(myBasicShader);
+    glUniform1i(glGetUniformLocation(myBasicShader.shaderProgram, "isFire"), 0);
 
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
-
-    myCopCar.Draw(myBasicShader);
-    // --- 4. RENDER RAT (The Requirement Killer!) ---
-    // Exemplifies: Translation, Rotation, Scaling
-    float time = glfwGetTime();
-
-    model = glm::mat4(1.0f);
-
-    // A. TRANSLATION: Move in a circle around the center (Radius = 3.0)
-    float angle = time * 2.0f; // Speed
-    model = glm::translate(model, glm::vec3(3.0f * cos(angle), -1.9f, 3.0f * sin(angle)));
-
-    // B. ROTATION: Rotate to face the direction of movement
-    // The negative angle makes it face tangent to the circle
-    model = glm::rotate(model, -angle, glm::vec3(0.0f, 1.0f, 0.0f));
-
-    // C. SCALING: "Breathing" effect (Pulse size)
-    float scaleVal = 0.2f + 0.05f * sin(time * 10.0f); // Base size 0.2, oscillates
-    model = glm::scale(model, glm::vec3(scaleVal, scaleVal, scaleVal));
-
-    // Send uniforms
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
-
-    myMouse.Draw(myBasicShader);
-
-    // --- 5. RENDER BARREL/FIRE ---
-    model = glm::mat4(1.0f);
-    model = glm::translate(model, glm::vec3(0.0f, -2.0f, 5.0f));
-    // OPTIONAL: Simple "Flicker" Scale for the barrel to simulate fire chaos
-    // float flicker = 1.0f + 0.01f * sin(time * 30.0f);
-    // model = glm::scale(model, glm::vec3(1.0f, flicker, 1.0f));
-
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    normalMatrix = glm::mat3(glm::inverseTranspose(view * model));
-    glUniformMatrix3fv(normalMatrixLoc, 1, GL_FALSE, glm::value_ptr(normalMatrix));
-
-    myBarrel.Draw(myBasicShader);
-
-    // --- Draw SkyBox and Water Last ---
     mySkyBox.Draw(skyboxShader, view, projection);
     renderWater(waterShader);
 }
 
 void cleanup() {
     myWindow.Delete();
+}
+
+void initFBO() {
+    glGenFramebuffers(1, &shadowMapFBO);
+
+    glGenTextures(1, &depthMapTexture);
+    glBindTexture(GL_TEXTURE_2D, depthMapTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT,
+        SHADOW_WIDTH, SHADOW_HEIGHT, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+
+    float borderColor[] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowMapFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthMapTexture, 0);
+
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); 
+}
+
+void updateCameraAnimation() {
+    if (!startAnimation) return;
+
+    double currentTime = glfwGetTime();
+    float t = (float)(currentTime - animStartTime);
+
+    // stage 1
+    if (t < 5.0f) {
+        float progress = t / 5.0f;
+
+        glm::vec3 startPos = glm::vec3(0.0f, 3.5f, -12.0f);
+        float startYaw = 75.0f;
+        float startPitch = 0.0f;
+
+        glm::vec3 endPos = glm::vec3(1.5f, 3.5f, -1.0f);
+        float endYaw = 105.0f;
+        float endPitch = -10.0f;
+
+        glm::vec3 currentPos = glm::mix(startPos, endPos, progress);
+        float currentYaw = glm::mix(startYaw, endYaw, progress);
+        float currentPitch = glm::mix(startPitch, endPitch, progress);
+
+        myCamera.setPosition(currentPos);
+        myCamera.rotate(currentPitch, currentYaw);
+    }
+    // stage 2
+    else if (t >= 5.0f && t < 9.0f) {
+        float progress = (t - 5.0f) / 4.0f;
+
+        glm::vec3 startPos = glm::vec3(1.5f, 3.5f, -1.0f);
+        float startYaw = 105.0f;
+        float startPitch = -10.0f;
+
+        glm::vec3 endPos = glm::vec3(-1.3f, 3.1f, 1.7f);
+        float endYaw = 135.0f;
+        float endPitch = -20.0f;
+
+        glm::vec3 currentPos = glm::mix(startPos, endPos, progress);
+        float currentYaw = glm::mix(startYaw, endYaw, progress);
+        float currentPitch = glm::mix(startPitch, endPitch, progress);
+
+        myCamera.setPosition(currentPos);
+        myCamera.rotate(currentPitch, currentYaw);
+    }
+    // stage 3
+    else if (t >= 9.0f && t < 12.0f) {
+        float progress = (t - 9.0f) / 3.0f;
+
+        glm::vec3 pos = glm::vec3(-1.3f, 3.1f, 1.7f); 
+        float startYaw = 135.0f;
+        float startPitch = -20.0f;
+
+        float endYaw = 300.0f;
+        float endPitch = -5.0f;
+
+        float currentYaw = glm::mix(startYaw, endYaw, progress);
+        float currentPitch = glm::mix(startPitch, endPitch, progress);
+
+        myCamera.setPosition(pos);
+        myCamera.rotate(currentPitch, currentYaw);
+    }
+    else {
+        startAnimation = false;
+    }
 }
 
 int main(int argc, const char* argv[]) {
@@ -543,13 +698,19 @@ int main(int argc, const char* argv[]) {
     initColliders();
     initWater();
     initShaders();
+    initFBO();
     initUniforms();
     setWindowCallbacks();
 
     glCheckError();
-    // application loop
+
     while (!glfwWindowShouldClose(myWindow.getWindow())) {
-        processMovement();
+        if (startAnimation) {
+            updateCameraAnimation(); 
+        }
+        else {
+            processMovement();       
+        }
         renderScene();
 
         glfwPollEvents();
