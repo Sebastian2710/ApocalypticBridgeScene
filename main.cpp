@@ -344,7 +344,7 @@ GLuint loadTexture(const char* fileName) {
 
 void initWater() {
 
-    waterTexture = loadTexture("textures/water5.png");
+    waterTexture = loadTexture("models/textures/water5.png");
     waterShader.loadShader("shaders/waterShader.vert", "shaders/waterShader.frag");
 
     float size = 50.0f; 
